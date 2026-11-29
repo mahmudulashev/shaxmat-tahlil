@@ -1,0 +1,28 @@
+{
+  "name": "chess-analiz",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node scripts/copy-engine.js && node scripts/build-openings.js",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "chess.js": "^1.4.0",
+    "chessground": "^9.2.1",
+    "stockfish": "^19.0.1"
+  },
+  "devDependencies": {
+    "chess-openings": "^0.1.1",
+    "vite": "^8.4.0",
+    "ws": "^8.23.1"
+  },
+  "type": "module"
+}
