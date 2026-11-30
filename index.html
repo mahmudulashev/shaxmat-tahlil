@@ -20,8 +20,8 @@
       }).catch(() => {});
     }
   </script>
-  <script type="module" crossorigin src="/shaxmat-tahlil/assets/index-B8csVhQi.js"></script>
-  <link rel="stylesheet" crossorigin href="/shaxmat-tahlil/assets/index-dspFhJKE.css">
+  <script type="module" crossorigin src="/shaxmat-tahlil/assets/index-C1vmWZBE.js"></script>
+  <link rel="stylesheet" crossorigin href="/shaxmat-tahlil/assets/index-BX92hSCZ.css">
 </head>
 <body>
   <header class="top">
@@ -102,8 +102,22 @@
           <label><input type="radio" name="color" value="b" /><span>Qora bilan</span></label>
           <label><input type="radio" name="color" value="r" /><span>Tasodifiy</span></label>
         </div>
+        <div class="color-pick tc-pick" role="radiogroup" aria-label="Vaqt nazorati">
+          <label title="Soatsiz"><input type="radio" name="tc" value="none" /><span>Soatsiz</span></label>
+          <label title="3 daqiqa, har yurishga +2 soniya"><input type="radio" name="tc" value="180+2" /><span>3+2</span></label>
+          <label title="5 daqiqa, har yurishga +3 soniya"><input type="radio" name="tc" value="300+3" /><span>5+3</span></label>
+          <label title="10 daqiqa"><input type="radio" name="tc" value="600+0" /><span>10+0</span></label>
+          <label title="15 daqiqa, har yurishga +10 soniya"><input type="radio" name="tc" value="900+10" /><span>15+10</span></label>
+        </div>
         <button id="startPlayBtn" class="primary">O'yinni boshlash</button>
         <div id="playStatus" class="muted small"></div>
+        <div id="gamesBlock" class="games hidden">
+          <div class="sect-head">
+            <span class="sect-title">Mening o'yinlarim</span>
+            <span id="gamesCount" class="muted small"></span>
+          </div>
+          <ul id="gamesList" class="games-list"></ul>
+        </div>
         </div>
       </section>
 
