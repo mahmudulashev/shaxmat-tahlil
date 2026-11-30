@@ -60,7 +60,6 @@
         </div>
         <div class="btn-group">
           <button id="arrowsBtn" class="toggle" aria-pressed="true" title="Strelkalarni yoqish/o'chirish (A)" aria-label="Strelkalar"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5M10 5h9v9"/></svg></button>
-          <button id="focusBtn" class="toggle" aria-pressed="false" title="Tahlilsiz rejim: strelka, baho ustuni va engine yashiriladi (H)" aria-label="Tahlilni yashirish"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.5 10.5 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.6M6.5 6.6C3.9 8.3 2.5 12 2.5 12S6 19 12 19a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg></button>
           <button id="flipBtn" title="Doskani aylantirish (F)" aria-label="Doskani aylantirish"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M17 20V4M13.5 7.5L17 4l3.5 3.5"/></svg></button>
           <button id="undoBtn" title="Oxirgi yurishni o'chirish" aria-label="Oxirgi yurishni o'chirish"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
         </div>
@@ -177,6 +176,7 @@
               </select>
             </div>
             <div class="toggles">
+              <label class="toggle-row"><span><b>Tahlilni yashirish</b><small>Baho ustuni, engine strelkalari va baholar ko'rinmaydi, engine dam oladi. O'zingiz chizgan strelkalar qoladi. Tugma: H.</small></span><span class="switch"><input type="checkbox" id="focusToggle" /><span></span></span></label>
               <label class="toggle-row"><span><b>Lichess bulut bahosi</b><small>Tayyor chuqur tahlil, endshpil bazasi. Faqat FEN yuboriladi.</small></span><span class="switch"><input type="checkbox" id="cloudToggle" /><span></span></span></label>
               <label class="toggle-row"><span><b>Bo'sh turganda chuqurlashtirish</b><small>Salqin rejimda, 30-chuqurlikkacha, ko'pi bilan 1 daqiqa.</small></span><span class="switch"><input type="checkbox" id="deepIdleToggle" /><span></span></span></label>
               <label class="toggle-row hidden" id="fastReviewWrap"><span><b>To'liq tahlil tez yadrolarda</b><small>Faqat tahlil vaqtida — ≈2 barobar tez, qisqa vaqt iliq.</small></span><span class="switch"><input type="checkbox" id="fastReview" /><span></span></span></label>

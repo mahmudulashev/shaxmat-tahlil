@@ -1865,9 +1865,9 @@ function bindUi() {
   });
   $('flipBtn').onclick = flip;
   $('arrowsBtn').onclick = toggleArrows;
-  $('focusBtn').onclick = () => setFocus(!state.focus);
+  $('focusToggle').onchange = (e) => setFocus(e.target.checked);
   document.body.classList.toggle('focus', state.focus);
-  $('focusBtn').setAttribute('aria-pressed', String(state.focus));
+  $('focusToggle').checked = state.focus;
   $('arrowsBtn').setAttribute('aria-pressed', String(state.arrows));
   $('undoBtn').onclick = () => {
     if (!state.moves.length || state.reviewing) return;
@@ -2043,8 +2043,7 @@ function setFocus(on) {
   state.focus = on;
   LS.set('chess-focus', on);
   document.body.classList.toggle('focus', on);
-  $('focusBtn').setAttribute('aria-pressed', String(on));
-  $('focusBtn').title = on ? 'Tahlilni qayta ko\'rsatish (H)' : 'Tahlilsiz rejim: engine strelkalari, baho ustuni va engine yashiriladi (H)';
+  $('focusToggle').checked = on;
   if (on && job?.kind === 'eval') abortJob();
   onPositionChange();
 }

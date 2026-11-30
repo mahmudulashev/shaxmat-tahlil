@@ -491,7 +491,7 @@ textarea { width: 100%; background: var(--chip); border: 1px solid var(--rule); 
   .nav { flex-wrap: nowrap; gap: 6px; }
   .nav .btn-group button { padding: 10px 0; min-width: 0; flex: 1; }
   .nav .btn-group { flex: 4; }
-  .nav .btn-group:nth-child(2) { flex: 4; }
+  .nav .btn-group:nth-child(2) { flex: 3; }
   .nav .btn-group:nth-child(3) { flex: 2; }
   .desk { border-radius: 12px; }
   .sect { padding: 14px 14px; }
