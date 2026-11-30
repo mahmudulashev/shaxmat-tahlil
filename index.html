@@ -10,6 +10,8 @@
     try { const t = JSON.parse(localStorage.getItem('chess-theme')); if (t) document.documentElement.dataset.theme = t; } catch {}
     // Internetdagi nusxa: ko'p oqimli engine uchun service worker orqali izolyatsiya (bir marta qayta yuklanadi)
     if (!window.crossOriginIsolated && window.isSecureContext && 'serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      // Engine fayllari brauzer tozalanganda o'chib ketmasin (brauzer ruxsat bersa)
+      navigator.storage?.persist?.().catch(() => {});
       navigator.serviceWorker.register('./coi-sw.js').then((r) => {
         const reload = () => { if (!sessionStorage.getItem('coi-reloaded')) { sessionStorage.setItem('coi-reloaded', '1'); location.reload(); } };
         if (navigator.serviceWorker.controller) reload();
