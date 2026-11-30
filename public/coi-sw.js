@@ -5,7 +5,7 @@
 // Qo'shimcha: Stockfish fayllari (to'liq versiya ~94MB) doimiy xotiraga saqlanadi va
 // faqat bir marta yuklanadi. Engine yangilansa, ENGINE_CACHE nomidagi versiyani oshiring —
 // eski nusxa avtomatik o'chiriladi.
-const ENGINE_CACHE = 'stockfish-19-v2';
+const ENGINE_CACHE = 'stockfish-19-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) =>
@@ -27,18 +27,43 @@ function isolate(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-async function engineFile(e) {
-  const req = e.request;
-  let cache = null;
+// Bir vaqtda kelgan so'rovlar bitta yuklashni bo'lishadi (fayl bir marta yuklanadi)
+const inflight = new Map();
+
+// Faylni to'liq yuklab, xotiraga saqlaydi va { blob, headers } qaytaradi.
+// Oqimni ikkiga bo'lmaymiz (res.clone) — Safari'da bu katta fayllarda muammo beradi.
+function download(url) {
+  let p = inflight.get(url);
+  if (p) return p;
+  p = (async () => {
+    const res = await fetch(url, { credentials: 'same-origin', cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const headers = new Headers(res.headers);
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+    try {
+      const cache = await caches.open(ENGINE_CACHE);
+      await cache.put(url, new Response(blob, { status: 200, headers }));
+    } catch {} // joy yetmasa yoki maxfiy oyna — shunchaki saqlanmaydi
+    return { blob, headers };
+  })().finally(() => inflight.delete(url));
+  inflight.set(url, p);
+  return p;
+}
+
+async function engineFile(req) {
   try {
-    cache = await caches.open(ENGINE_CACHE);
+    const cache = await caches.open(ENGINE_CACHE);
     const hit = await cache.match(req.url);
     if (hit) return isolate(hit);
-  } catch {} // xotira mavjud emas (masalan, maxfiy oyna) — oddiy yuklash
-  const res = await fetch(req);
-  // Saqlash orqa fonda: sahifa engine'ni kutib qolmaydi; joy yetmasa — shunchaki saqlanmaydi
-  if (cache && res.ok && res.status === 200) e.waitUntil(cache.put(req.url, res.clone()).catch(() => {}));
-  return isolate(res);
+  } catch {} // xotira mavjud emas — to'g'ridan-to'g'ri yuklaymiz
+  try {
+    const { blob, headers } = await download(req.url);
+    return isolate(new Response(blob, { status: 200, headers }));
+  } catch {
+    return isolate(await fetch(req)); // oxirgi chora: oddiy yuklash
+  }
 }
 
 self.addEventListener('fetch', (e) => {
@@ -46,6 +71,6 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // tashqi so'rovlar (Lichess) — o'zgarishsiz
   if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') return;
-  if (req.method === 'GET' && isEngineFile(url)) { e.respondWith(engineFile(e)); return; }
+  if (req.method === 'GET' && isEngineFile(url)) { e.respondWith(engineFile(req)); return; }
   e.respondWith(fetch(req).then(isolate));
 });
