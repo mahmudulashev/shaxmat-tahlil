@@ -191,6 +191,9 @@ button.ghost:disabled { opacity: .4; cursor: default; }
 .engine-title .sect-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .big-eval { font-size: 34px; font-weight: 800; line-height: 1; }
 .dim { opacity: .5; }
+/* O'yin paytida engine bahosi xira, lekin sozlamalar odatdagidek ishlaydi */
+.engine.dim { opacity: 1; }
+.engine.dim > :not(.settings) { opacity: .5; }
 
 .segmented { display: flex; margin: 14px 20px; background: var(--chip); border-radius: 10px; padding: 4px; }
 .segmented .tab { flex: 1; border: 0; background: none; color: var(--muted); padding: 8px; border-radius: 7px; font-weight: 650; }

@@ -264,7 +264,8 @@ function schedule() {
   if (state.mode === 'play') {
     const chess = new Chess(endFen());
     if (!chess.isGameOver() && chess.turn() !== state.playerColor) {
-      return runJob({ kind: 'move', fen: endFen(), ms: PLAY_MS, multipv: 1, elo: state.elo >= 3190 ? null : state.elo });
+      // Stockfish'ning eng past darajasi 1320; undan pastida 1320 da o'ynab, ba'zan «odamona» xato qiladi
+      return runJob({ kind: 'move', fen: endFen(), ms: PLAY_MS, multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
     }
   }
   // 3) Baholanmagan yurishlar: avval hozir ko'rib turilgan yurish, so'ng o'ynalgan yurishlar
@@ -451,7 +452,8 @@ async function runJob(j) {
   if (j.kind === 'move') {
     if (!j.aborted && bm && bm !== '(none)' && state.mode === 'play' && endFen() === j.fen) {
       if (!atEnd()) state.ply = state.moves.length;
-      playMove({ from: bm.slice(0, 2), to: bm.slice(2, 4), promotion: bm[4] });
+      const mv = j.weak ? weakMove(j.fen, bm, j.weak) : { from: bm.slice(0, 2), to: bm.slice(2, 4), promotion: bm[4] };
+      playMove(mv);
     } else {
       syncBoard();
       updatePlayStatus();
@@ -472,6 +474,26 @@ async function runJob(j) {
   renderEngine();
   renderVerdict();
   schedule();
+}
+
+/**
+ * 1320 Elo'dan past daraja: Stockfish (1320) yurishi o'rniga ba'zan tasodifiy yurish.
+ * 800 Elo'da taxminan har 3-yurish xato; 1320 ga yaqinlashgan sari kamayadi.
+ * Tasodifiy yurishlarda ham olish va shoh qilish biroz ko'proq tanlanadi — yangi boshlovchilarga o'xshab.
+ */
+function weakMove(fen, bm, elo) {
+  const best = { from: bm.slice(0, 2), to: bm.slice(2, 4), promotion: bm[4] };
+  const p = Math.min(0.45, Math.max(0, (1320 - elo) / 520) * 0.33);
+  if (Math.random() >= p) return best;
+  const moves = new Chess(fen).moves({ verbose: true });
+  if (moves.length < 2) return best;
+  const weights = moves.map((m) => 1 + (m.captured ? 2 : 0) + (m.san.includes('+') ? 1 : 0));
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < moves.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return { from: moves[i].from, to: moves[i].to, promotion: moves[i].promotion };
+  }
+  return best;
 }
 
 function abortJob() {
