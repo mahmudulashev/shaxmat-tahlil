@@ -5,7 +5,7 @@
 // Qo'shimcha: Stockfish fayllari (to'liq versiya ~94MB) doimiy xotiraga saqlanadi va
 // faqat bir marta yuklanadi. Engine yangilansa, ENGINE_CACHE nomidagi versiyani oshiring —
 // eski nusxa avtomatik o'chiriladi.
-const ENGINE_CACHE = 'stockfish-19-v1';
+const ENGINE_CACHE = 'stockfish-19-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) =>
@@ -27,14 +27,17 @@ function isolate(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-async function engineFile(req) {
-  const cache = await caches.open(ENGINE_CACHE);
-  const hit = await cache.match(req.url);
-  if (hit) return isolate(hit);
+async function engineFile(e) {
+  const req = e.request;
+  let cache = null;
+  try {
+    cache = await caches.open(ENGINE_CACHE);
+    const hit = await cache.match(req.url);
+    if (hit) return isolate(hit);
+  } catch {} // xotira mavjud emas (masalan, maxfiy oyna) — oddiy yuklash
   const res = await fetch(req);
-  if (res.ok && res.status === 200) {
-    try { await cache.put(req.url, res.clone()); } catch {} // joy yetmasa — oddiy yuklash bilan davom etamiz
-  }
+  // Saqlash orqa fonda: sahifa engine'ni kutib qolmaydi; joy yetmasa — shunchaki saqlanmaydi
+  if (cache && res.ok && res.status === 200) e.waitUntil(cache.put(req.url, res.clone()).catch(() => {}));
   return isolate(res);
 }
 
@@ -43,6 +46,6 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // tashqi so'rovlar (Lichess) — o'zgarishsiz
   if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') return;
-  if (req.method === 'GET' && isEngineFile(url)) { e.respondWith(engineFile(req)); return; }
+  if (req.method === 'GET' && isEngineFile(url)) { e.respondWith(engineFile(e)); return; }
   e.respondWith(fetch(req).then(isolate));
 });

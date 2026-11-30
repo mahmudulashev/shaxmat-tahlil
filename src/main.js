@@ -1427,8 +1427,16 @@ async function loadEngine(key, persist = true) {
     loadEngine('full', false);
   };
   try {
-    await engine.ready;
+    // Brauzer engine'i juda uzoq ishga tushmasa (masalan, eski brauzer), cheksiz kutmaymiz
+    const limit = ENGINES[key].native ? 0 : 150000; // sekin internetda 79MB yuklanishiga ham vaqt qoldiramiz
+    await (limit ? Promise.race([engine.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), limit))]) : engine.ready);
   } catch (e) {
+    if (!ENGINES[key].native && key === 'full' && engine?.key === key) {
+      toast('To\'liq engine ishga tushmadi — yengil Lite versiyasi ishlatiladi.');
+      const lite = canUseThreads() ? 'lite' : 'lite-single';
+      $('engineSel').value = lite;
+      return loadEngine(lite, false);
+    }
     if (ENGINES[key].native) {
       toast('Mac engine\'ga ulanib bo\'lmadi — vaqtincha brauzer versiyasi ishlatiladi.');
       $('engineSel').value = 'full';
