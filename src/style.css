@@ -161,9 +161,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, #ff3b30 0
 .evalbar.flipped .evalbar-text.on-white { top: 6px; bottom: auto; }
 
 /* ---------- Tugmalar ---------- */
-.nav { display: flex; justify-content: space-between; margin-left: 38px; gap: 10px; flex-wrap: wrap; }
+.nav { display: flex; justify-content: space-between; margin-left: 38px; gap: 10px; flex-wrap: nowrap; }
 .btn-group { display: flex; background: var(--card); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); }
-.btn-group button { background: none; border: 0; padding: 8px 13px; white-space: nowrap; font-weight: 550; display: grid; place-items: center; }
+.btn-group button { background: none; border: 0; padding: 8px min(13px, 0.9vw); white-space: nowrap; font-weight: 550; display: grid; place-items: center; }
 .btn-group button svg { width: 19px; height: 19px; display: block; }
 .btn-group button + button { border-left: 1px solid var(--rule); }
 .btn-group button:hover { background: var(--hover); }
@@ -491,7 +491,7 @@ textarea { width: 100%; background: var(--chip); border: 1px solid var(--rule); 
   .nav { flex-wrap: nowrap; gap: 6px; }
   .nav .btn-group button { padding: 10px 0; min-width: 0; flex: 1; }
   .nav .btn-group { flex: 4; }
-  .nav .btn-group:nth-child(2) { flex: 3; }
+  .nav .btn-group:nth-child(2) { flex: 4; }
   .nav .btn-group:nth-child(3) { flex: 2; }
   .desk { border-radius: 12px; }
   .sect { padding: 14px 14px; }
@@ -526,3 +526,9 @@ cg-board square.last-move { transition: background-color .2s ease; }
 
 /* Telefonda dona surilganda sahifa aylanib ketmasin */
 cg-board { touch-action: none; }
+
+/* Tahlilsiz rejim: baho ustuni, yurish baholari va engine paneli yashirin (doska joyida qoladi) */
+body.focus .evalbar { visibility: hidden; }
+body.focus .mark-layer, body.focus .movelist .badge, body.focus .pstats,
+body.focus .verdict-block, body.focus .review, body.focus #enginePanel > :not(.settings) { display: none; }
+body.focus #enginePanel { border-top: 1px solid var(--rule); }

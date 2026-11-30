@@ -43,6 +43,7 @@ const state = {
   live: LS.get('chess-live', true), // engine variantlarini ko'rsatish
   coach: LS.get('chess-coach', true), // har yurishni baholash
   arrows: LS.get('chess-arrows', true), // doskadagi strelkalar
+  focus: LS.get('chess-focus', false), // tahlilsiz rejim: baho, engine strelkalari va engine yashirin
   depth: LS.get('chess-depth', 22), // tahlil shu chuqurlikka yetganda to'xtaydi
   threads: LS.get('chess-threads', 2),
   coolThreads: LS.get('chess-cool-threads', null), // salqin rejimdagi tejamkor yadrolar soni
@@ -333,6 +334,8 @@ function schedule() {
     // Stockfish'ning eng past darajasi 1320; undan pastida 1320 da o'ynab, ba'zan «odamona» xato qiladi
     return runJob({ kind: 'move', fen: endFen(), depth: botDepth(state.elo), ms: botMs(), multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
   }
+  // Tahlilsiz rejimda engine faqat kompyuter yurishi uchun ishlaydi (protsessor dam oladi)
+  if (state.focus) return;
   // 0) Oldingi pozitsiyani tezkor (14-chuqurlik) tahlil — taxminiy baho darhol chiqishi uchun
   const quick = prevNeedsQuick();
   if (quick) return runJob({ kind: 'eval', fen: quick, depth: PROVISIONAL_DEPTH, ms: MAX_MS, multipv: 2, quick: true });
@@ -876,6 +879,7 @@ function updateProvisional(j) {
 
 function drawArrows() {
   const shapes = [];
+  if (state.focus) { cg?.setAutoShapes(shapes); return; } // o'zingiz chizgan strelkalar qoladi
   if (showLines() && state.arrows) {
     currentLines().lines.slice(0, 3).forEach((l, i) => {
       const u = l.pv[0];
@@ -1861,6 +1865,9 @@ function bindUi() {
   });
   $('flipBtn').onclick = flip;
   $('arrowsBtn').onclick = toggleArrows;
+  $('focusBtn').onclick = () => setFocus(!state.focus);
+  document.body.classList.toggle('focus', state.focus);
+  $('focusBtn').setAttribute('aria-pressed', String(state.focus));
   $('arrowsBtn').setAttribute('aria-pressed', String(state.arrows));
   $('undoBtn').onclick = () => {
     if (!state.moves.length || state.reviewing) return;
@@ -2001,6 +2008,7 @@ function bindUi() {
     else if (e.key === 'End') goTo(state.moves.length);
     else if (e.key === 'f' || e.key === 'F') flip();
     else if (e.key === 'a' || e.key === 'A') toggleArrows();
+    else if (e.key === 'h' || e.key === 'H') setFocus(!state.focus);
     else return;
     e.preventDefault();
   });
@@ -2029,6 +2037,16 @@ function openSettings() {
   d.scrollIntoView({ block: 'center', behavior: 'smooth' });
   d.classList.add('flash');
   setTimeout(() => d.classList.remove('flash'), 1200);
+}
+
+function setFocus(on) {
+  state.focus = on;
+  LS.set('chess-focus', on);
+  document.body.classList.toggle('focus', on);
+  $('focusBtn').setAttribute('aria-pressed', String(on));
+  $('focusBtn').title = on ? 'Tahlilni qayta ko\'rsatish (H)' : 'Tahlilsiz rejim: engine strelkalari, baho ustuni va engine yashiriladi (H)';
+  if (on && job?.kind === 'eval') abortJob();
+  onPositionChange();
 }
 
 function toggleArrows() {
