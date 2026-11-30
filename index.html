@@ -20,8 +20,8 @@
       }).catch(() => {});
     }
   </script>
-  <script type="module" crossorigin src="/shaxmat-tahlil/assets/index-DU06T9Qa.js"></script>
-  <link rel="stylesheet" crossorigin href="/shaxmat-tahlil/assets/index-rxEVDr_i.css">
+  <script type="module" crossorigin src="/shaxmat-tahlil/assets/index-DnsHbQzc.js"></script>
+  <link rel="stylesheet" crossorigin href="/shaxmat-tahlil/assets/index-dspFhJKE.css">
 </head>
 <body>
   <header class="top">
@@ -79,6 +79,19 @@
       </div>
 
       <section id="playPanel" class="sect hidden">
+        <div id="playGame" class="play-game hidden">
+          <div class="pg-head">
+            <span class="pg-live">O'yin ketmoqda</span>
+            <span id="pgMeta" class="muted small"></span>
+          </div>
+          <div id="pgStatus" class="pg-status"></div>
+          <div class="pg-actions">
+            <button id="resignBtn" class="ghost">Taslim bo'lish</button>
+            <button id="reviewGameBtn" class="primary hidden">O'yinni tahlil qilish</button>
+            <button id="newGameBtn" class="ghost">Yangi o'yin</button>
+          </div>
+        </div>
+        <div id="playSetup">
         <div class="elo-row">
           <span>Kompyuter kuchi</span>
           <b id="eloVal">1800</b>
@@ -91,6 +104,7 @@
         </div>
         <button id="startPlayBtn" class="primary">O'yinni boshlash</button>
         <div id="playStatus" class="muted small"></div>
+        </div>
       </section>
 
       <section class="sect verdict-block">
