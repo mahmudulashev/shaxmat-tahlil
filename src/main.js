@@ -34,6 +34,11 @@ const state = {
   playerColor: 'w',
   gameOn: false, // «O'yinni boshlash» bosilgan va o'yin tugamagan
   resigned: false,
+  flagged: null, // vaqti tugagan tomon ('w' | 'b')
+  clock: null, // { base, inc, label, w, b, side, since, paused }
+  tc: LS.get('chess-tc', '600+0'), // vaqt nazorati: 'none' yoki 'soniya+qo'shimcha'
+  gameId: null,
+  gameSaved: false,
   elo: 1800,
   live: LS.get('chess-live', true), // engine variantlarini ko'rsatish
   coach: LS.get('chess-coach', true), // har yurishni baholash
@@ -98,7 +103,7 @@ function dests(chess) {
 function movableColor(chess) {
   if (state.reviewing) return undefined;
   if (state.mode === 'play') {
-    if (!state.gameOn || state.resigned || !atEnd() || engineMoving() || chess.isGameOver()) return undefined;
+    if (!state.gameOn || state.resigned || state.flagged || !atEnd() || engineMoving() || chess.isGameOver()) return undefined;
     return chess.turn() === state.playerColor ? (state.playerColor === 'w' ? 'white' : 'black') : undefined;
   }
   return chess.turn() === 'w' ? 'white' : 'black';
@@ -197,6 +202,7 @@ function playMove(m) {
     }
     state.moves.push({ san: mv.san, lan: mv.lan, from: mv.from, to: mv.to, color: mv.color, before: mv.before, after: mv.after, promotion: mv.promotion, captured: mv.captured, live: true });
     state.ply++;
+    if (state.mode === 'play' && state.gameOn) clockOnMove(mv.color);
     computeMarks();
   }
   onPositionChange();
@@ -222,7 +228,10 @@ function onPositionChange() {
   renderVerdict();
   renderEngine();
   updateGraphCursor();
+  checkGameEnd();
   updatePlayStatus();
+  // Kompyuter navbati kelganda baholash kutib turadi — soat kompyuterniki ham yuradi
+  if (job && job.kind === 'eval' && botToMove()) abortJob();
   // Eski pozitsiya hisobini to'xtatamiz — yangi pozitsiya muhimroq
   if (job && job.kind === 'eval' && job.fen !== curFen() && curNeedsEval()) abortJob();
   schedule();
@@ -256,8 +265,25 @@ function curNeedsEval() {
   return wanted && !isValid(cache.get(fen), wantedMultipv());
 }
 
+/** O'yin tugaganmi: mat/pat/durang, taslim yoki vaqt tugashi. */
+const gameEnded = () => state.resigned || !!state.flagged || new Chess(endFen()).isGameOver();
+
+/** Hozir kompyuter yurishi kerakmi. */
+function botToMove() {
+  if (state.mode !== 'play' || !state.gameOn || gameEnded()) return false;
+  return new Chess(endFen()).turn() !== state.playerColor;
+}
+
+/** Kompyuterning o'ylash vaqti: soatli o'yinda qolgan vaqtiga qarab qisqaradi. */
+function botMs() {
+  const c = state.clock;
+  if (!c) return PLAY_MS;
+  const bot = state.playerColor === 'w' ? 'b' : 'w';
+  return Math.round(Math.max(150, Math.min(PLAY_MS, clockLeft(bot) / 40 + c.inc * 0.6)));
+}
+
 /** O'yin ketayotganda pozitsiyalar yengilroq baholanadi; o'yin tugagach — tanlangan chuqurlikda. */
-const targetDepth = () => (state.mode === 'play' && state.gameOn && !state.resigned ? Math.min(state.depth, PLAY_EVAL_DEPTH) : state.depth);
+const targetDepth = () => (state.mode === 'play' && state.gameOn && !gameEnded() ? Math.min(state.depth, PLAY_EVAL_DEPTH) : state.depth);
 
 /**
  * Kuchi cheklangan Stockfish yurishni «Skill Level + 1» chuqurlikda tanlaydi — undan chuqur qidirish
@@ -272,19 +298,16 @@ function botDepth(elo) {
 /** Keyingi ishni tanlaydi. Bir vaqtda faqat bitta ish ketadi. */
 function schedule() {
   if (job || state.reviewing || !engineReady || document.hidden) return;
+  // Avval kompyuterning yurishi — u baholash tugashini kutmaydi
+  if (botToMove()) {
+    // Stockfish'ning eng past darajasi 1320; undan pastida 1320 da o'ynab, ba'zan «odamona» xato qiladi
+    return runJob({ kind: 'move', fen: endFen(), depth: botDepth(state.elo), ms: botMs(), multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
+  }
   // 0) Oldingi pozitsiyani tezkor (14-chuqurlik) tahlil — taxminiy baho darhol chiqishi uchun
   const quick = prevNeedsQuick();
   if (quick) return runJob({ kind: 'eval', fen: quick, depth: PROVISIONAL_DEPTH, ms: MAX_MS, multipv: 2, quick: true });
   // 1) Joriy pozitsiya
   if (curNeedsEval()) return runJob({ kind: 'eval', fen: curFen(), depth: targetDepth(), ms: MAX_MS, multipv: wantedMultipv() });
-  // 2) Kompyuterning yurishi
-  if (state.mode === 'play') {
-    const chess = new Chess(endFen());
-    if (state.gameOn && !state.resigned && !chess.isGameOver() && chess.turn() !== state.playerColor) {
-      // Stockfish'ning eng past darajasi 1320; undan pastida 1320 da o'ynab, ba'zan «odamona» xato qiladi
-      return runJob({ kind: 'move', fen: endFen(), depth: botDepth(state.elo), ms: PLAY_MS, multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
-    }
-  }
   // 3) Baholanmagan yurishlar: avval hozir ko'rib turilgan yurish, so'ng o'ynalgan yurishlar
   if (state.coach) {
     const order = [];
@@ -464,7 +487,8 @@ async function runJob(j) {
   clearInterval(ticker);
   const elapsed = performance.now() - j.start;
   // Juda tez javob g'alati ko'rinadi — kompyuter kamida ~0.7 s «o'ylaydi»
-  if (j.kind === 'move' && !j.aborted && elapsed < 700) await new Promise((r) => setTimeout(r, 700 - elapsed));
+  const minMs = Math.min(700, j.ms / 3);
+  if (j.kind === 'move' && !j.aborted && elapsed < minMs) await new Promise((r) => setTimeout(r, minMs - elapsed));
   if (job === j) job = null;
   j.done?.();
 
@@ -919,12 +943,13 @@ function updatePlayStatus() {
   $('playSetup').classList.toggle('hidden', state.gameOn);
   $('playGame').classList.toggle('hidden', !state.gameOn);
   if (state.mode !== 'play') { el.textContent = ''; return; }
-  if (!state.gameOn) { el.textContent = 'Kuch va rangni tanlang, so\'ng «O\'yinni boshlash»ni bosing.'; return; }
+  if (!state.gameOn) { el.textContent = 'Kuch, rang va vaqtni tanlang, so\'ng «O\'yinni boshlash»ni bosing.'; return; }
   const chess = new Chess(endFen());
   const st = $('pgStatus');
-  const over = chess.isGameOver() || state.resigned;
+  const over = gameEnded();
   let text, cls;
   if (state.resigned) { text = 'Siz taslim bo\'ldingiz.'; cls = 'over'; }
+  else if (state.flagged) { text = flagText(); cls = 'over'; }
   else if (chess.isGameOver()) { text = gameOverText(chess); cls = 'over'; }
   else if (!atEnd()) { text = 'Siz oldingi yurishni ko\'ryapsiz — davom etish uchun ⏭ ni bosing.'; cls = 'wait'; }
   else if (chess.turn() === state.playerColor) { text = 'Sizning navbatingiz'; cls = 'you'; }
@@ -934,7 +959,7 @@ function updatePlayStatus() {
   $('resignBtn').classList.toggle('hidden', over);
   $('reviewGameBtn').classList.toggle('hidden', !over);
   const bot = state.elo >= 3190 ? 'Stockfish (maks)' : `Stockfish ${state.elo}`;
-  $('pgMeta').textContent = `${state.playerColor === 'w' ? 'Oq' : 'Qora'} bilan · ${bot}`;
+  $('pgMeta').textContent = `${state.playerColor === 'w' ? 'Oq' : 'Qora'} bilan · ${bot}${state.clock ? ` · ${state.clock.label}` : ''}`;
   document.querySelector('.pg-live').textContent = over ? 'O\'yin tugadi' : 'O\'yin ketmoqda';
 }
 
@@ -942,6 +967,7 @@ function resign() {
   if (!state.gameOn || state.resigned) return;
   state.resigned = true;
   state.headers.Result = state.playerColor === 'w' ? '0-1' : '1-0';
+  state.headers.Termination = 'Taslim';
   abortJob();
   onPositionChange();
 }
@@ -959,6 +985,7 @@ function setMode(mode) {
   $('playPanel').classList.toggle('hidden', mode !== 'play');
   $('enginePanel').classList.toggle('dim', mode === 'play');
   if (engineMoving()) abortJob();
+  clockSyncPause();
   onPositionChange();
 }
 
@@ -971,10 +998,198 @@ function startPlay() {
   state.headers = { White: c === 'w' ? 'Siz' : bot, Black: c === 'b' ? 'Siz' : bot };
   state.gameOn = true;
   state.resigned = false;
+  state.gameSaved = false;
+  state.gameId = Date.now().toString(36);
   abortJob();
   engine?.newGame();
   resetGame(START);
+  clockStart();
   toast(c === 'w' ? 'O\'yin boshlandi — siz oq bilan, birinchi yurish sizniki.' : 'O\'yin boshlandi — siz qora bilan, kompyuter birinchi yuradi.');
+}
+
+// ---------------- Soat ----------------
+function parseTc(v) {
+  if (!v || v === 'none') return null;
+  const [b, i] = v.split('+').map(Number);
+  return { base: b * 1000, inc: i * 1000, label: `${b / 60}+${i}` };
+}
+
+function clockStart() {
+  const tc = parseTc(state.tc);
+  // Soat oqning birinchi yurishidan keyin yura boshlaydi
+  state.clock = tc ? { ...tc, w: tc.base, b: tc.base, side: null, since: 0, paused: false } : null;
+  clockSyncPause();
+  renderPlayers();
+  updatePlayStatus();
+}
+
+function clockLeft(color) {
+  const c = state.clock;
+  if (!c) return 0;
+  const t = c.side === color && !c.paused ? c[color] - (performance.now() - c.since) : c[color];
+  return Math.max(0, t);
+}
+
+function clockCommit() {
+  const c = state.clock;
+  if (!c?.side || c.paused) return;
+  c[c.side] = clockLeft(c.side);
+  c.since = performance.now();
+}
+
+function clockOnMove(color) {
+  const c = state.clock;
+  if (!c || state.flagged) return;
+  clockCommit();
+  if (c.side === color) c[color] += c.inc;
+  c.side = color === 'w' ? 'b' : 'w';
+  c.since = performance.now();
+}
+
+function clockStop() {
+  const c = state.clock;
+  if (!c) return;
+  clockCommit();
+  c.side = null;
+}
+
+/** Vkladka yashirin yoki «Tahlil» ochiq bo'lsa, soat to'xtab turadi (kompyuter ham shu payt yurmaydi). */
+function clockSyncPause() {
+  const c = state.clock;
+  if (!c) return;
+  const pause = document.hidden || state.mode !== 'play';
+  if (pause && !c.paused) { clockCommit(); c.paused = true; }
+  else if (!pause && c.paused) { c.paused = false; c.since = performance.now(); }
+}
+
+function fmtClock(ms) {
+  if (ms < 10000) return `0:0${Math.floor(ms / 1000)}.${Math.floor((ms % 1000) / 100)}`;
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function clockRender() {
+  const c = state.clock;
+  if (!c) return;
+  for (const el of document.querySelectorAll('.clock[data-c]')) {
+    const col = el.dataset.c;
+    const ms = clockLeft(col);
+    el.textContent = fmtClock(ms);
+    el.classList.toggle('run', c.side === col && !c.paused);
+    el.classList.toggle('low', ms < 20000);
+  }
+}
+
+function clockTick() {
+  const c = state.clock;
+  if (!c) return;
+  clockRender();
+  if (c.side && !c.paused && state.gameOn && clockLeft(c.side) <= 0) flag(c.side);
+}
+
+/** Mat qo'yishga kuchi bormi (vaqt tugaganda raqibda faqat shoh yoki bitta yengil dona bo'lsa — durang). */
+function canMate(fen, color) {
+  const pcs = fen.split(' ')[0].replace(/[\d/]/g, '').split('')
+    .filter((ch) => (color === 'w' ? ch === ch.toUpperCase() : ch === ch.toLowerCase()) && !/k/i.test(ch));
+  return pcs.some((p) => /[pqr]/i.test(p)) || pcs.length >= 2;
+}
+
+function flag(color) {
+  clockStop();
+  state.clock[color] = 0;
+  state.flagged = color;
+  const opp = color === 'w' ? 'b' : 'w';
+  state.headers.Result = !canMate(endFen(), opp) ? '1/2-1/2' : color === 'w' ? '0-1' : '1-0';
+  state.headers.Termination = 'Vaqt tugadi';
+  abortJob();
+  onPositionChange();
+}
+
+function flagText() {
+  const draw = state.headers.Result === '1/2-1/2';
+  if (state.flagged === state.playerColor) return draw ? 'Vaqtingiz tugadi, lekin kompyuterda mat uchun kuch yetmaydi — durang.' : 'Vaqtingiz tugadi — kompyuter yutdi.';
+  return draw ? 'Kompyuterning vaqti tugadi, lekin sizda mat uchun kuch yetmaydi — durang.' : 'Kompyuterning vaqti tugadi — siz yutdingiz!';
+}
+
+// ---------------- O'ynalgan o'yinlar ----------------
+const GAMES_KEY = 'chess-games';
+const RESULT_UZ = { win: 'G\'alaba', loss: 'Mag\'lubiyat', draw: 'Durang' };
+const MONTHS = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avg', 'sen', 'okt', 'noy', 'dek'];
+
+/** O'yin tugaganini aniqlaydi: soatni to'xtatadi va o'yinni ro'yxatga saqlaydi (bir marta). */
+function checkGameEnd() {
+  if (state.mode !== 'play' || !state.gameOn || state.gameSaved || !gameEnded()) return;
+  clockStop();
+  const chess = new Chess(endFen());
+  if (!state.resigned && !state.flagged) {
+    state.headers.Result = chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0') : '1/2-1/2';
+    state.headers.Termination = chess.isCheckmate() ? 'Mat' : chess.isStalemate() ? 'Pat' : 'Durang';
+  }
+  state.gameSaved = true;
+  saveGameRecord();
+}
+
+function saveGameRecord() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  state.headers = {
+    Event: 'Shaxmat Tahlil — kompyuterga qarshi',
+    Date: `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`,
+    ...state.headers,
+    ...(state.clock ? { TimeControl: `${state.clock.base / 1000}+${state.clock.inc / 1000}` } : {}),
+  };
+  const res = state.headers.Result;
+  const result = res === '1/2-1/2' ? 'draw' : (res === '1-0') === (state.playerColor === 'w') ? 'win' : 'loss';
+  const rec = {
+    id: state.gameId, ts: Date.now(), pgn: exportPgn(), result, color: state.playerColor, elo: state.elo,
+    tc: state.clock?.label || null, moves: Math.ceil(state.moves.length / 2), reason: state.headers.Termination || '',
+  };
+  const list = LS.get(GAMES_KEY, []).filter((g) => g.id !== rec.id);
+  list.unshift(rec);
+  LS.set(GAMES_KEY, list.slice(0, 200));
+  save();
+  renderGames();
+}
+
+function fmtDate(ts) {
+  const d = new Date(ts);
+  const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? `Bugun, ${time}` : `${d.getDate()}-${MONTHS[d.getMonth()]}, ${time}`;
+}
+
+function renderGames() {
+  const list = LS.get(GAMES_KEY, []);
+  $('gamesBlock').classList.toggle('hidden', !list.length);
+  const wins = list.filter((g) => g.result === 'win').length;
+  $('gamesCount').textContent = list.length ? `${list.length} ta o'yin, ${wins} g'alaba` : '';
+  $('gamesList').innerHTML = list.map((g) => `
+    <li>
+      <button class="game-row" data-id="${esc(g.id)}" title="Ochish va tahlil qilish">
+        <span class="g-res ${g.result}">${RESULT_UZ[g.result]}</span>
+        <span class="g-main">
+          <b>Stockfish ${g.elo >= 3190 ? 'maks' : g.elo}</b>
+          <small>${g.color === 'w' ? 'Oq' : 'Qora'} bilan · ${g.tc || 'soatsiz'} · ${g.moves} yurish${g.reason ? ` · ${esc(g.reason)}` : ''}</small>
+        </span>
+        <span class="g-date">${fmtDate(g.ts)}</span>
+      </button>
+      <button class="g-del" data-del="${esc(g.id)}" title="O'chirish" aria-label="O'yinni o'chirish">×</button>
+    </li>`).join('');
+}
+
+function openGame(id) {
+  const g = LS.get(GAMES_KEY, []).find((x) => x.id === id);
+  if (!g) return;
+  state.orientation = g.color === 'w' ? 'white' : 'black';
+  try { importText(g.pgn); } catch { toast('O\'yinni ochib bo\'lmadi.'); return; }
+  toast('O\'yin ochildi. To\'liq tahlil uchun «O\'yinni to\'liq tahlil qilish»ni bosing.');
+  if (matchMedia('(max-width: 1020px)').matches) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function deleteGame(id) {
+  if (!confirm('Bu o\'yin ro\'yxatdan o\'chirilsinmi?')) return;
+  LS.set(GAMES_KEY, LS.get(GAMES_KEY, []).filter((g) => g.id !== id));
+  renderGames();
 }
 
 // ---------------- O'yinni to'liq tahlil qilish ----------------
@@ -1343,8 +1558,10 @@ function renderPlayers() {
   const bottom = top === 'w' ? 'b' : 'w';
   const chess = new Chess(curFen());
   const turn = chess.isGameOver() ? null : chess.turn();
-  $('topPlayer').innerHTML = tag(top);
-  $('bottomPlayer').innerHTML = tag(bottom);
+  const clock = (c) => (state.clock ? `<span class="clock" data-c="${c}"></span>` : '');
+  $('topPlayer').innerHTML = tag(top) + clock(top);
+  $('bottomPlayer').innerHTML = tag(bottom) + clock(bottom);
+  clockRender();
   $('topPlayer').classList.toggle('to-move', turn === top);
   $('bottomPlayer').classList.toggle('to-move', turn === bottom);
 }
@@ -1362,6 +1579,8 @@ function toast(msg) {
 
 // ---------------- Import / eksport ----------------
 function resetGame(fen, moves = [], headers) {
+  state.clock = null;
+  state.flagged = null;
   state.startFen = fen;
   state.moves = moves;
   state.marks = [];
@@ -1609,6 +1828,10 @@ function bindUi() {
   $('arrowsBtn').setAttribute('aria-pressed', String(state.arrows));
   $('undoBtn').onclick = () => {
     if (!state.moves.length || state.reviewing) return;
+    if (state.mode === 'play' && state.gameOn && (state.clock || gameEnded())) {
+      toast(state.clock ? 'Soatli o\'yinda yurishni qaytarib bo\'lmaydi.' : 'O\'yin tugagan — yurishni qaytarib bo\'lmaydi.');
+      return;
+    }
     const k = state.mode === 'play' && state.moves.length >= 2 ? 2 : 1;
     if (engineMoving()) abortJob();
     state.moves.length -= k;
@@ -1671,6 +1894,18 @@ function bindUi() {
     $('eloVal').textContent = state.elo >= 3190 ? 'Maksimal' : state.elo + ' Elo';
   };
   $('eloVal').textContent = state.elo + ' Elo';
+  for (const r of document.querySelectorAll('input[name=tc]')) {
+    r.checked = r.value === state.tc;
+    r.onchange = () => { state.tc = r.value; LS.set('chess-tc', state.tc); };
+  }
+  $('gamesList').onclick = (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) { deleteGame(del.dataset.del); return; }
+    const row = e.target.closest('[data-id]');
+    if (row) openGame(row.dataset.id);
+  };
+  renderGames();
+  setInterval(clockTick, 100);
   $('startPlayBtn').onclick = startPlay;
   $('resignBtn').onclick = resign;
   $('newGameBtn').onclick = newGameSetup;
@@ -1738,6 +1973,7 @@ function bindUi() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (job && job.kind === 'eval') abortJob(); }
     else schedule();
+    clockSyncPause();
   });
 }
 
