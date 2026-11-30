@@ -31,6 +31,8 @@ const state = {
   orientation: 'white',
   mode: 'analysis', // analysis | play
   playerColor: 'w',
+  gameOn: false, // «O'yinni boshlash» bosilgan va o'yin tugamagan
+  resigned: false,
   elo: 1800,
   live: LS.get('chess-live', true), // engine variantlarini ko'rsatish
   coach: LS.get('chess-coach', true), // har yurishni baholash
@@ -95,7 +97,7 @@ function dests(chess) {
 function movableColor(chess) {
   if (state.reviewing) return undefined;
   if (state.mode === 'play') {
-    if (!atEnd() || engineMoving() || chess.isGameOver()) return undefined;
+    if (!state.gameOn || state.resigned || !atEnd() || engineMoving() || chess.isGameOver()) return undefined;
     return chess.turn() === state.playerColor ? (state.playerColor === 'w' ? 'white' : 'black') : undefined;
   }
   return chess.turn() === 'w' ? 'white' : 'black';
@@ -263,7 +265,7 @@ function schedule() {
   // 2) Kompyuterning yurishi
   if (state.mode === 'play') {
     const chess = new Chess(endFen());
-    if (!chess.isGameOver() && chess.turn() !== state.playerColor) {
+    if (state.gameOn && !state.resigned && !chess.isGameOver() && chess.turn() !== state.playerColor) {
       // Stockfish'ning eng past darajasi 1320; undan pastida 1320 da o'ynab, ba'zan «odamona» xato qiladi
       return runJob({ kind: 'move', fen: endFen(), ms: PLAY_MS, multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
     }
@@ -897,12 +899,41 @@ const num = (mv) => `${moveNo(mv.before)}.${mv.color === 'b' ? '..' : ''} `;
 // ---------------- Kompyuterga qarshi ----------------
 function updatePlayStatus() {
   const el = $('playStatus');
+  $('playSetup').classList.toggle('hidden', state.gameOn);
+  $('playGame').classList.toggle('hidden', !state.gameOn);
   if (state.mode !== 'play') { el.textContent = ''; return; }
+  if (!state.gameOn) { el.textContent = 'Kuch va rangni tanlang, so\'ng «O\'yinni boshlash»ni bosing.'; return; }
   const chess = new Chess(endFen());
-  if (chess.isGameOver()) el.innerHTML = `<b>${gameOverText(chess)}</b> Endi o'yinni to'liq tahlil qilishingiz mumkin.`;
-  else if (engineMoving()) el.textContent = 'Kompyuter o\'ylayapti…';
-  else if (chess.turn() === state.playerColor) el.textContent = 'Sizning navbatingiz.';
-  else el.textContent = 'Yurishingiz baholanmoqda, so\'ng kompyuter yuradi…';
+  const st = $('pgStatus');
+  const over = chess.isGameOver() || state.resigned;
+  let text, cls;
+  if (state.resigned) { text = 'Siz taslim bo\'ldingiz.'; cls = 'over'; }
+  else if (chess.isGameOver()) { text = gameOverText(chess); cls = 'over'; }
+  else if (!atEnd()) { text = 'Siz oldingi yurishni ko\'ryapsiz — davom etish uchun ⏭ ni bosing.'; cls = 'wait'; }
+  else if (chess.turn() === state.playerColor) { text = 'Sizning navbatingiz'; cls = 'you'; }
+  else { text = 'Kompyuter o\'ylayapti…'; cls = 'bot'; }
+  st.textContent = text;
+  st.className = `pg-status ${cls}`;
+  $('resignBtn').classList.toggle('hidden', over);
+  $('reviewGameBtn').classList.toggle('hidden', !over);
+  const bot = state.elo >= 3190 ? 'Stockfish (maks)' : `Stockfish ${state.elo}`;
+  $('pgMeta').textContent = `${state.playerColor === 'w' ? 'Oq' : 'Qora'} bilan · ${bot}`;
+  document.querySelector('.pg-live').textContent = over ? 'O\'yin tugadi' : 'O\'yin ketmoqda';
+}
+
+function resign() {
+  if (!state.gameOn || state.resigned) return;
+  state.resigned = true;
+  state.headers.Result = state.playerColor === 'w' ? '0-1' : '1-0';
+  abortJob();
+  onPositionChange();
+}
+
+function newGameSetup() {
+  abortJob();
+  state.gameOn = false;
+  state.resigned = false;
+  resetGame(START);
 }
 
 function setMode(mode) {
@@ -921,9 +952,12 @@ function startPlay() {
   state.orientation = c === 'w' ? 'white' : 'black';
   const bot = state.elo >= 3190 ? 'Stockfish (maks)' : `Stockfish (${state.elo})`;
   state.headers = { White: c === 'w' ? 'Siz' : bot, Black: c === 'b' ? 'Siz' : bot };
+  state.gameOn = true;
+  state.resigned = false;
   abortJob();
   engine?.newGame();
   resetGame(START);
+  toast(c === 'w' ? 'O\'yin boshlandi — siz oq bilan, birinchi yurish sizniki.' : 'O\'yin boshlandi — siz qora bilan, kompyuter birinchi yuradi.');
 }
 
 // ---------------- O'yinni to'liq tahlil qilish ----------------
@@ -1369,6 +1403,8 @@ function importText(text) {
   const startFen = hist.length ? hist[0].before : chess.fen();
   const moves = hist.map((mv) => ({ san: mv.san, lan: mv.lan, from: mv.from, to: mv.to, color: mv.color, before: mv.before, after: mv.after, promotion: mv.promotion, captured: mv.captured }));
   state.mode = 'analysis';
+  state.gameOn = false;
+  state.resigned = false;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.mode === 'analysis'));
   $('playPanel').classList.add('hidden');
   $('enginePanel').classList.remove('dim');
@@ -1619,8 +1655,11 @@ function bindUi() {
   };
   $('eloVal').textContent = state.elo + ' Elo';
   $('startPlayBtn').onclick = startPlay;
+  $('resignBtn').onclick = resign;
+  $('newGameBtn').onclick = newGameSetup;
+  $('reviewGameBtn').onclick = () => { setMode('analysis'); runReview(); };
   $('reviewBtn').onclick = runReview;
-  $('newBtn').onclick = () => { abortJob(); state.headers = {}; resetGame(START); };
+  $('newBtn').onclick = () => { abortJob(); state.headers = {}; state.gameOn = false; state.resigned = false; resetGame(START); };
   $('copyPgnBtn').onclick = async () => {
     try { await navigator.clipboard.writeText(exportPgn()); toast('PGN nusxalandi.'); } catch { toast('Brauzer buferga yozishga ruxsat bermadi.'); }
   };
