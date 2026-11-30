@@ -141,6 +141,36 @@ function initBoard() {
   cg.state.drawable.brushes.turqPale = { key: 'tqp', color: '#1d4ed8', opacity: 0.35, lineWidth: 7 };
   cg.state.drawable.brushes.best = { key: 'bst', color: '#22a06b', opacity: 0.85, lineWidth: 10 };
   window.addEventListener('resize', () => { cg.redrawAll(); renderMark(); });
+  // Chessground strelkalarni doim to'g'ri chiziq qiladi — ot yurishini «Г» shaklida chizamiz
+  new MutationObserver(() => {
+    for (const line of document.querySelectorAll('#board svg.cg-shapes line')) knightArrow(line);
+  }).observe($('board'), { childList: true, subtree: true });
+}
+
+/** Ot yurishiga mos to'g'ri strelkani (svg line) «Г» shaklidagi yo'lga almashtiradi. */
+function knightArrow(line) {
+  const n = (a) => +line.getAttribute(a);
+  const x1 = n('x1'), y1 = n('y1'), dx = n('x2') - x1, dy = n('y2') - y1;
+  const len = Math.hypot(dx, dy);
+  if (!len) return;
+  // Chessground strelka uchini nishon kvadrat markazidan biroz qisqartiradi — asl siljishni tiklaymiz
+  const full = Math.sqrt(5);
+  const k = full / len;
+  const fx = Math.round(dx * k), fy = Math.round(dy * k);
+  if (!((Math.abs(fx) === 1 && Math.abs(fy) === 2) || (Math.abs(fx) === 2 && Math.abs(fy) === 1))) return;
+  if (Math.abs(len * k - full) > 0.35) return; // ot yurishi emas
+  const margin = full - len;
+  // Avval uzun tomon bo'ylab 2 katak, so'ng 1 katak burilib
+  const cx = Math.abs(fx) === 2 ? x1 + fx : x1;
+  const cy = Math.abs(fy) === 2 ? y1 + fy : y1;
+  const ex = x1 + fx - Math.sign(x1 + fx - cx) * margin;
+  const ey = y1 + fy - Math.sign(y1 + fy - cy) * margin;
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  for (const a of line.getAttributeNames()) if (!/^[xy][12]$/.test(a)) path.setAttribute(a, line.getAttribute(a));
+  path.setAttribute('d', `M${x1},${y1} L${cx},${cy} L${ex},${ey}`);
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke-linejoin', 'round');
+  line.replaceWith(path);
 }
 
 function onBoardMove(from, to) {
