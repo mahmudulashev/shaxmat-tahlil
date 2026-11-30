@@ -13,6 +13,7 @@ import {
 
 const START = new Chess().fen();
 const VERIFY_MS = 25000; // shubhali yurishni qayta tekshirishga eng ko'p vaqt
+const BROWSER_VERIFY_MS = 6000; // brauzer engine'ida — kompyuter qizimasin
 const MAX_MS = 15000; // bitta pozitsiyaga eng ko'p vaqt (chuqurlikka yetmasa ham to'xtaydi)
 const PLAY_MS = 3000; // kompyuter raqibning o'ylash vaqti
 const PLAY_EVAL_DEPTH = 16; // o'yin davomida baholash chuqurligi (to'liq tahlil o'yindan keyin) — kompyuter qizimasin
@@ -1331,11 +1332,14 @@ async function runReview() {
   }
   // 2-bosqich: shubhali yurishlar (xato, noaniqlik, «Zo'r», «Ajoyib») chuqurroq qayta tekshiriladi,
   // toki qisqa tahlilda ko'rinmagan taktika tufayli noto'g'ri belgi qo'yilmasin.
-  const vd = Math.min(rd + 4, 26);
+  // Brauzer engine'i (WASM) Mac engine'idan ancha sekin: tekshiruv yengilroq, aks holda
+  // 15+ yurish bir necha daqiqa davom etib, kompyuterni qizdiradi
+  const browser = !ENGINES[rev.key]?.native;
+  const vd = browser ? rd + 2 : Math.min(rd + 4, 26);
   // Salqin rejimdagi sekin engine'da har bir tekshiruv ko'pi bilan oddiy pozitsiyacha vaqt oladi
-  const verifyMs = rev.cool ? MAX_MS : VERIFY_MS;
+  const verifyMs = browser ? BROWSER_VERIFY_MS : rev.cool ? MAX_MS : VERIFY_MS;
   if (!cancelReview) {
-    const CHECK = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
+    const CHECK = new Set(['brilliant', 'great', 'mistake', 'miss', 'blunder', ...(browser ? [] : ['inaccuracy'])]);
     const pos = new Set();
     let prev = null;
     state.moves.forEach((m, i) => {
