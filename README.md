@@ -5,6 +5,7 @@ Brauzerda ishlaydigan shaxmat tahlil sayti. Engine — **Stockfish 19** (WASM, t
 ## Internetdagi nusxa
 
 https://mahmudulashev.github.io/shaxmat-tahlil/ — brauzer engine'i (Stockfish 19 WASM) va Lichess bulut bahosi bilan ishlaydi.
+Engine fayllari birinchi kirishda bir marta yuklanadi va service worker xotirasida saqlanadi (`public/coi-sw.js`, `ENGINE_CACHE`).
 Mac'dagi tez/salqin Stockfish faqat lokal `npm run dev` bilan ishga tushirilganda mavjud.
 
 Yangilash: `npm run build`, so'ng `dist/` ichidagi fayllarni `gh-pages` shoxiga joylang.
