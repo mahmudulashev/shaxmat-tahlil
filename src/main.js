@@ -14,6 +14,8 @@ import {
 const START = new Chess().fen();
 const VERIFY_MS = 25000; // shubhali yurishni qayta tekshirishga eng ko'p vaqt
 const BROWSER_VERIFY_MS = 6000; // brauzer engine'ida — kompyuter qizimasin
+const BROWSER_REVIEW_MS = 5000; // to'liq tahlilda brauzer engine'i bitta pozitsiyaga ko'pi bilan shuncha vaqt
+const DECISIVE_DEPTH = 14; // natija hal bo'lgan pozitsiyalarda (±5 yoki mat) yetarli chuqurlik
 const MAX_MS = 15000; // bitta pozitsiyaga eng ko'p vaqt (chuqurlikka yetmasa ham to'xtaydi)
 const PLAY_MS = 3000; // kompyuter raqibning o'ylash vaqti
 const PLAY_EVAL_DEPTH = 16; // o'yin davomida baholash chuqurligi (to'liq tahlil o'yindan keyin) — kompyuter qizimasin
@@ -1287,6 +1289,11 @@ async function runReview() {
   }
   reviewEngine = rev;
   const label = rev === engine ? '' : ', tez yadrolar';
+  // Brauzer engine'i (WASM) Mac engine'idan ancha sekin — vaqt chegaralari qisqaroq
+  const browser = !ENGINES[rev.key]?.native;
+  const posMs = browser ? BROWSER_REVIEW_MS : MAX_MS;
+  // Natija hal bo'lgan pozitsiyada (kimdir +5 dan ko'p yutib turibdi yoki mat) chuqur hisob baholarni o'zgartirmaydi
+  const decisive = (ev) => ev && (ev.type === 'mate' || Math.abs(ev.score) >= 500);
   const progTimer = setInterval(drawProg, 1000);
   let done = 0;
 
@@ -1298,7 +1305,8 @@ async function runReview() {
     prog.querySelector('span').textContent = `${done} / ${total} pozitsiya, ${rd}-chuqurlik${label}`;
     if (chess.isGameOver()) { evals[i] = terminalEval(chess); if (need[i]) done++; continue; }
     const cached = cache.get(fen);
-    if (!cached || cached.depth < rd) {
+    const d = decisive(evals[i - 1]) ? Math.min(rd, DECISIVE_DEPTH) : rd;
+    if (!cached || cached.depth < d) {
       const ce = await remoteEval(fen);
       if (storeCloud(fen, ce, rd)) {
         const e = cache.get(fen);
@@ -1317,24 +1325,23 @@ async function runReview() {
       continue;
     }
     done++;
-    if (cached && (cached.depth >= rd || cached.ev.type === 'mate') && cached.multipv >= 2) { evals[i] = cached.ev; best[i] = cached.best; second[i] = cached.lines[1]?.ev; continue; }
+    if (cached && (cached.depth >= d || cached.ev.type === 'mate') && cached.multipv >= 2) { evals[i] = cached.ev; best[i] = cached.best; second[i] = cached.lines[1]?.ev; continue; }
     const got = [];
     const base = `${done} / ${total} pozitsiya`;
-    startProg(prog, base, rd, label);
-    const bm = await rev.go(fen, { depth: rd, movetime: MAX_MS, multipv: 2, onInfo: (info) => { got[info.multipv - 1] = { ...info, ev: toWhite(info, chess.turn()) }; liveProg(prog, base, info, rd, label); } });
+    startProg(prog, base, d, label);
+    const bm = await rev.go(fen, { depth: d, movetime: posMs, multipv: 2, onInfo: (info) => { got[info.multipv - 1] = { ...info, ev: toWhite(info, chess.turn()) }; liveProg(prog, base, info, d, label); } });
     if (cancelReview) break;
     best[i] = bm;
     evals[i] = got[0] ? got[0].ev : { type: 'cp', score: 0 };
     second[i] = got[1]?.ev;
     if (got[0] && (!cached || cached.depth < got[0].depth)) {
-      cache.set(fen, { ev: evals[i], best: bm, depth: got[0].depth, ms: got[0].time || 0, multipv: 2, lines: got.filter(Boolean), nps: got[0].nps, target: rd, capped: got[0].depth < rd });
+      cache.set(fen, { ev: evals[i], best: bm, depth: got[0].depth, ms: got[0].time || 0, multipv: 2, lines: got.filter(Boolean), nps: got[0].nps, target: d, capped: got[0].depth < d });
     }
   }
   // 2-bosqich: shubhali yurishlar (xato, noaniqlik, «Zo'r», «Ajoyib») chuqurroq qayta tekshiriladi,
   // toki qisqa tahlilda ko'rinmagan taktika tufayli noto'g'ri belgi qo'yilmasin.
   // Brauzer engine'i (WASM) Mac engine'idan ancha sekin: tekshiruv yengilroq, aks holda
   // 15+ yurish bir necha daqiqa davom etib, kompyuterni qizdiradi
-  const browser = !ENGINES[rev.key]?.native;
   const vd = browser ? rd + 2 : Math.min(rd + 4, 26);
   // Salqin rejimdagi sekin engine'da har bir tekshiruv ko'pi bilan oddiy pozitsiyacha vaqt oladi
   const verifyMs = browser ? BROWSER_VERIFY_MS : rev.cool ? MAX_MS : VERIFY_MS;
@@ -1351,6 +1358,7 @@ async function runReview() {
     const todo = [...pos].sort((x, y) => x - y).filter((i) => {
       const fen = fenAt(i);
       if (new Chess(fen).isGameOver()) return false;
+      if (decisive(evals[i])) return false; // natija hal bo'lgan — chuqurroq hisob belgini o'zgartirmaydi
       const e = cache.get(fen);
       return !(e && (e.depth >= vd || e.ev.type === 'mate') && e.multipv >= 2);
     });
