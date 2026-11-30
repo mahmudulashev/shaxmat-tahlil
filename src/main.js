@@ -15,6 +15,7 @@ const START = new Chess().fen();
 const VERIFY_MS = 25000; // shubhali yurishni qayta tekshirishga eng ko'p vaqt
 const MAX_MS = 15000; // bitta pozitsiyaga eng ko'p vaqt (chuqurlikka yetmasa ham to'xtaydi)
 const PLAY_MS = 3000; // kompyuter raqibning o'ylash vaqti
+const PLAY_EVAL_DEPTH = 16; // o'yin davomida baholash chuqurligi (to'liq tahlil o'yindan keyin) — kompyuter qizimasin
 const $ = (id) => document.getElementById(id);
 const LS = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -240,7 +241,8 @@ function isValid(entry, multipv = 1) {
   if (!entry) return false;
   if (entry.multipv < multipv) return false;
   // Kerakli chuqurlikka yetgan, mat topilgan yoki vaqt chegarasigacha to'liq hisoblangan
-  return entry.depth >= state.depth || entry.ev.type === 'mate' || (entry.capped && entry.target >= state.depth);
+  const d = targetDepth();
+  return entry.depth >= d || entry.ev.type === 'mate' || (entry.capped && entry.target >= d);
 }
 
 // 2 ta variant: ko'rsatish uchun ham, «Zo'r» (yagona yaxshi yurish)ni aniqlash uchun ham yetadi.
@@ -254,6 +256,19 @@ function curNeedsEval() {
   return wanted && !isValid(cache.get(fen), wantedMultipv());
 }
 
+/** O'yin ketayotganda pozitsiyalar yengilroq baholanadi; o'yin tugagach — tanlangan chuqurlikda. */
+const targetDepth = () => (state.mode === 'play' && state.gameOn && !state.resigned ? Math.min(state.depth, PLAY_EVAL_DEPTH) : state.depth);
+
+/**
+ * Kuchi cheklangan Stockfish yurishni «Skill Level + 1» chuqurlikda tanlaydi — undan chuqur qidirish
+ * faqat protsessorni qizdiradi. 1320 Elo ≈ 0-daraja, 3190 ≈ 20-daraja.
+ */
+function botDepth(elo) {
+  if (elo >= 3190) return undefined; // to'liq kuch: 3 soniya o'ylaydi
+  const level = Math.max(0, (Math.max(1320, elo) - 1320) / (3190 - 1320) * 20);
+  return Math.max(6, Math.ceil(level) + 3);
+}
+
 /** Keyingi ishni tanlaydi. Bir vaqtda faqat bitta ish ketadi. */
 function schedule() {
   if (job || state.reviewing || !engineReady || document.hidden) return;
@@ -261,13 +276,13 @@ function schedule() {
   const quick = prevNeedsQuick();
   if (quick) return runJob({ kind: 'eval', fen: quick, depth: PROVISIONAL_DEPTH, ms: MAX_MS, multipv: 2, quick: true });
   // 1) Joriy pozitsiya
-  if (curNeedsEval()) return runJob({ kind: 'eval', fen: curFen(), depth: state.depth, ms: MAX_MS, multipv: wantedMultipv() });
+  if (curNeedsEval()) return runJob({ kind: 'eval', fen: curFen(), depth: targetDepth(), ms: MAX_MS, multipv: wantedMultipv() });
   // 2) Kompyuterning yurishi
   if (state.mode === 'play') {
     const chess = new Chess(endFen());
     if (state.gameOn && !state.resigned && !chess.isGameOver() && chess.turn() !== state.playerColor) {
       // Stockfish'ning eng past darajasi 1320; undan pastida 1320 da o'ynab, ba'zan «odamona» xato qiladi
-      return runJob({ kind: 'move', fen: endFen(), ms: PLAY_MS, multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
+      return runJob({ kind: 'move', fen: endFen(), depth: botDepth(state.elo), ms: PLAY_MS, multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
     }
   }
   // 3) Baholanmagan yurishlar: avval hozir ko'rib turilgan yurish, so'ng o'ynalgan yurishlar
@@ -291,7 +306,7 @@ function schedule() {
       if (state.marks[i]) continue;
       for (const fen of [m.after, m.before]) {
         if (!new Chess(fen).isGameOver() && !isValid(cache.get(fen), 2)) {
-          return runJob({ kind: 'eval', fen, depth: state.depth, ms: MAX_MS, multipv: 2 });
+          return runJob({ kind: 'eval', fen, depth: targetDepth(), ms: MAX_MS, multipv: 2 });
         }
       }
     }
@@ -448,6 +463,8 @@ async function runJob(j) {
   });
   clearInterval(ticker);
   const elapsed = performance.now() - j.start;
+  // Juda tez javob g'alati ko'rinadi — kompyuter kamida ~0.7 s «o'ylaydi»
+  if (j.kind === 'move' && !j.aborted && elapsed < 700) await new Promise((r) => setTimeout(r, 700 - elapsed));
   if (job === j) job = null;
   j.done?.();
 
