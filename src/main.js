@@ -1729,6 +1729,12 @@ async function loadEngine(key, persist = true) {
   const st = $('engineStatus');
   st.textContent = key === 'full' ? 'Yuklanmoqda, ~94MB…' : 'Yuklanmoqda…';
   st.className = 'status loading';
+  // Engine avval saqlangan bo'lsa — internetdan yuklanmaydi, faqat brauzer uni ishga tayyorlaydi
+  if (!ENGINES[key].native && self.caches) {
+    caches.match(new URL(ENGINES[key].file.replace(/\.js$/, '.wasm'), location.href).href)
+      .then((hit) => { if (hit && !engineReady && engine?.key === key) st.textContent = 'Xotiradan ishga tushmoqda…'; })
+      .catch(() => {});
+  }
   // Salqin rejimda barcha tejamkor yadrolar ishlatiladi (ular kam quvvat sarflaydi)
   const cool = !!ENGINES[key].cool;
   engine = new Engine(key, cool ? coolThreads() : state.threads);
@@ -2006,6 +2012,16 @@ function bindUi() {
     clockSyncPause();
   });
 }
+
+/** Service worker engine faylini internetdan yuklayotganda haqiqiy hisobni ko'rsatamiz. */
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  const d = e.data;
+  if (d?.type !== 'engine-progress' || engineReady || !/\.wasm$/.test(d.file)) return;
+  const st = $('engineStatus');
+  if (!st.classList.contains('loading')) return;
+  const mb = Math.round(d.loaded / 1048576);
+  st.textContent = d.done ? 'Ishga tushmoqda…' : `Yuklanmoqda: ${mb}${d.file === 'stockfish-19.wasm' ? ' / ~94' : ''} MB`;
+});
 
 function openSettings() {
   const d = $('settings');

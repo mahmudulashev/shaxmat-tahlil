@@ -27,6 +27,30 @@ function isolate(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
+// Sahifaga yuklash jarayonini xabar qiladi: «Yuklanmoqda: 34 / ~94 MB»
+async function notify(msg) {
+  for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage(msg);
+}
+
+async function readWithProgress(res, url) {
+  const file = url.split('/').pop();
+  if (!res.body) return res.blob();
+  const reader = res.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  let last = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.length;
+    const now = Date.now();
+    if (now - last > 300) { last = now; notify({ type: 'engine-progress', file, loaded }); }
+  }
+  notify({ type: 'engine-progress', file, loaded, done: true });
+  return new Blob(chunks, { type: res.headers.get('content-type') || '' });
+}
+
 // Bir vaqtda kelgan so'rovlar bitta yuklashni bo'lishadi (fayl bir marta yuklanadi)
 const inflight = new Map();
 
@@ -38,7 +62,7 @@ function download(url) {
   p = (async () => {
     const res = await fetch(url, { credentials: 'same-origin', cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const blob = await res.blob();
+    const blob = await readWithProgress(res, url);
     const headers = new Headers(res.headers);
     headers.delete('content-encoding');
     headers.delete('content-length');
