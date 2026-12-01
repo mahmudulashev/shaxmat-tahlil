@@ -334,8 +334,10 @@ function schedule() {
   if (job || state.reviewing || !engineReady || document.hidden) return;
   // Avval kompyuterning yurishi — u baholash tugashini kutmaydi
   if (botToMove()) {
-    // Stockfish'ning eng past darajasi 1320; undan pastida 1320 da o'ynab, ba'zan «odamona» xato qiladi
-    return runJob({ kind: 'move', fen: endFen(), depth: botDepth(state.elo), ms: botMs(), multipv: 1, elo: state.elo >= 3190 ? null : Math.max(1320, state.elo), weak: state.elo < 1320 ? state.elo : null });
+    // Stockfish'ning eng past darajasi 1320. Undan pastida eng yaxshi 5 yurishni hisoblab,
+    // darajaga qarab kuchsizrog'ini tanlaymiz — odamga o'xshab xato qiladi, lekin donani bekorga bermaydi
+    if (state.elo < 1320) return runJob({ kind: 'move', fen: endFen(), depth: 10, ms: botMs(), multipv: 5, elo: null, weak: state.elo });
+    return runJob({ kind: 'move', fen: endFen(), depth: botDepth(state.elo), ms: botMs(), multipv: 1, elo: state.elo >= 3190 ? null : state.elo });
   }
   // Tahlilsiz rejimda engine faqat kompyuter yurishi uchun ishlaydi (protsessor dam oladi)
   if (state.focus) return;
@@ -531,7 +533,7 @@ async function runJob(j) {
   if (j.kind === 'move') {
     if (!j.aborted && bm && bm !== '(none)' && state.mode === 'play' && endFen() === j.fen) {
       if (!atEnd()) state.ply = state.moves.length;
-      const mv = j.weak ? weakMove(j.fen, bm, j.weak) : { from: bm.slice(0, 2), to: bm.slice(2, 4), promotion: bm[4] };
+      const mv = j.weak ? weakMove(bm, j.weak, j.lines) : { from: bm.slice(0, 2), to: bm.slice(2, 4), promotion: bm[4] };
       playMove(mv);
     } else {
       syncBoard();
@@ -556,23 +558,27 @@ async function runJob(j) {
 }
 
 /**
- * 1320 Elo'dan past daraja: Stockfish (1320) yurishi o'rniga ba'zan tasodifiy yurish.
- * 800 Elo'da taxminan har 3-yurish xato; 1320 ga yaqinlashgan sari kamayadi.
- * Tasodifiy yurishlarda ham olish va shoh qilish biroz ko'proq tanlanadi — yangi boshlovchilarga o'xshab.
+ * 1320 Elo'dan past daraja. Engine'ning eng yaxshi 5 yurishidan biri tanlanadi: daraja past bo'lgan
+ * sari kuchsizroq yurishlar ko'proq tanlanadi (800 da ko'pincha 1–2 piyodalik xato), lekin
+ * yo'qotish chegarasidan katta xato juda kam — odamlar ham donani har yurishda bekorga bermaydi.
  */
-function weakMove(fen, bm, elo) {
-  const best = { from: bm.slice(0, 2), to: bm.slice(2, 4), promotion: bm[4] };
-  const p = Math.min(0.45, Math.max(0, (1320 - elo) / 520) * 0.33);
-  if (Math.random() >= p) return best;
-  const moves = new Chess(fen).moves({ verbose: true });
-  if (moves.length < 2) return best;
-  const weights = moves.map((m) => 1 + (m.captured ? 2 : 0) + (m.san.includes('+') ? 1 : 0));
-  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < moves.length; i++) {
-    r -= weights[i];
-    if (r <= 0) return { from: moves[i].from, to: moves[i].to, promotion: moves[i].promotion };
-  }
-  return best;
+function weakMove(bm, elo, lines) {
+  const toMove = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+  const cands = lines.filter((l) => l?.pv?.[0]).map((l) => ({
+    uci: l.pv[0],
+    // Yuruvchi tomon nuqtai nazaridan baho; mat — juda katta son
+    cp: l.type === 'mate' ? (l.score > 0 ? 10000 - l.score * 10 : -10000 - l.score * 10) : l.score,
+  }));
+  if (cands.length < 2) return toMove(bm);
+  const weak = Math.min(1, Math.max(0, (1320 - elo) / 520)); // 0 (1320) … 1 (800)
+  const top = Math.max(...cands.map((c) => c.cp));
+  const temp = 35 + weak * 75; // «ehtiyotsizlik»: 1320 da 35, 800 da 110 santipiyoda
+  const cap = Math.random() < weak * 0.08 ? Infinity : 160 + weak * 240; // ba'zan katta xato ham
+  const pool = cands.filter((c) => top - c.cp <= cap);
+  const w = pool.map((c) => Math.exp(-(top - c.cp) / temp));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return toMove(pool[i].uci); }
+  return toMove(bm);
 }
 
 function abortJob() {
